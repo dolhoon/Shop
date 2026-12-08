@@ -19,16 +19,25 @@ export function priceInputMarkup({
   value = "",
   ariaLabel = "Harga",
   shortcuts = DEFAULT_PRICE_SHORTCUTS,
+  defaultShortcut = "500",
+  min = "0",
+  max = null,
+  step = "any",
+  inputMode = "decimal",
+  stepperLabel = "harga",
+  integerOnly = false,
+  required = false,
 } = {}) {
   const options = validShortcuts(shortcuts);
-  const selected = options.includes("500") ? "500" : options[0];
-  return `<div class="price-input-control" data-price-control>
-    <button class="price-step-button" type="button" data-price-direction="-1" aria-label="Kurangi harga">−</button>
-    <input type="number" min="0" step="any" inputmode="decimal" aria-label="${escapeHtml(ariaLabel)}" ${id ? `id="${escapeHtml(id)}"` : ""} ${name ? `name="${escapeHtml(name)}"` : ""} ${className ? `class="${escapeHtml(className)}"` : ""} value="${escapeHtml(value)}" />
-    <select class="price-step-select" aria-label="Nilai kenaikan harga">
+  const requestedDefault = String(defaultShortcut);
+  const selected = options.includes(requestedDefault) ? requestedDefault : options[0];
+  return `<div class="price-input-control" data-price-control ${integerOnly ? "data-integer-only" : ""}>
+    <button class="price-step-button" type="button" data-price-direction="-1" aria-label="Kurangi ${escapeHtml(stepperLabel)}">−</button>
+    <input type="number" min="${escapeHtml(min)}" ${max === null ? "" : `max="${escapeHtml(max)}"`} step="${escapeHtml(step)}" inputmode="${escapeHtml(inputMode)}" aria-label="${escapeHtml(ariaLabel)}" ${id ? `id="${escapeHtml(id)}"` : ""} ${name ? `name="${escapeHtml(name)}"` : ""} ${className ? `class="${escapeHtml(className)}"` : ""} value="${escapeHtml(value)}" ${required ? "required" : ""} />
+    <select class="price-step-select" aria-label="Nilai kenaikan ${escapeHtml(stepperLabel)}">
       ${options.map((option) => `<option value="${escapeHtml(option)}" ${option === selected ? "selected" : ""}>${escapeHtml(formatRupiahExact(option))}</option>`).join("")}
     </select>
-    <button class="price-step-button" type="button" data-price-direction="1" aria-label="Tambah harga">+</button>
+    <button class="price-step-button" type="button" data-price-direction="1" aria-label="Tambah ${escapeHtml(stepperLabel)}">+</button>
   </div>`;
 }
 
@@ -42,6 +51,19 @@ export function bindPriceInputSteppers(root) {
     if (!input || input.disabled || !isDecimalValue(shortcut, 4, { min: "0.0001" })) return;
 
     const current = input.value || "0";
+    if (control.hasAttribute("data-integer-only")) {
+      if (!/^\d+$/.test(current) || !/^\d+$/.test(shortcut)) return;
+      const currentAmount = BigInt(current);
+      const change = BigInt(shortcut);
+      const next = button.dataset.priceDirection === "1"
+        ? currentAmount + change
+        : currentAmount > change ? currentAmount - change : 0n;
+      input.value = String(next);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+
     if (!isDecimalValue(current, 4, { min: "0" })) return;
     let next = button.dataset.priceDirection === "1"
       ? addMoney(current, shortcut)

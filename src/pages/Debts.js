@@ -4,6 +4,11 @@ import { formatRupiahExact } from "../utils/currency.js";
 import { formatJakartaDate, getJakartaDate } from "../utils/reportDate.js";
 import { escapeHtml } from "../utils/escapeHtml.js";
 import { compareDecimal, isDecimalValue } from "../utils/decimal.js";
+import {
+  bindPriceInputSteppers,
+  DEFAULT_PRICE_SHORTCUTS,
+  priceInputMarkup,
+} from "../utils/priceInput.js";
 
 const DIRECTIONS = { payable: "Utang toko", receivable: "Piutang toko" };
 const STATUSES = { unpaid: "Belum lunas", partial: "Sebagian", paid: "Lunas" };
@@ -12,6 +17,10 @@ const SOURCES = {
   store_cash: "Uang toko",
   personal: "Pribadi — tidak masuk keuangan toko",
 };
+
+function isWholeRupiahAmount(value) {
+  return /^\d+$/.test(value) && isDecimalValue(value, 4, { min: "1" });
+}
 
 function statusBadge(item) {
   const warning = item.overdue ? " badge--danger" : "";
@@ -65,7 +74,18 @@ export function Debts() {
           <label><span>Jenis *</span><select name="direction"><option value="payable">Utang toko — toko harus membayar</option><option value="receivable">Piutang toko — pihak lain harus membayar</option></select></label>
           <label><span>Nama orang / pemasok *</span><input name="party_name" required maxlength="160" placeholder="Contoh: Mama atau Toko Berkah" /></label>
           <label><span>Keterangan *</span><input name="description" required maxlength="240" placeholder="Contoh: Beras diambil dahulu" /></label>
-          <label><span>Nominal awal (Rp) *</span><input name="initial_amount" type="number" min="0.0001" step="0.0001" inputmode="decimal" required /><small>Jumlah awal yang belum dibayar.</small></label>
+          <label><span>Nominal awal (Rp) *</span>${priceInputMarkup({
+            name: "initial_amount",
+            ariaLabel: "Nominal awal dalam Rupiah",
+            shortcuts: DEFAULT_PRICE_SHORTCUTS,
+            defaultShortcut: "250",
+            min: "0",
+            step: "250",
+            inputMode: "numeric",
+            stepperLabel: "nominal",
+            integerOnly: true,
+            required: true,
+          })}<small>Jumlah awal yang belum dibayar.</small></label>
           <label><span>Tanggal transaksi *</span><input name="transaction_date" type="date" value="${today}" required /></label>
           <label><span>Jatuh tempo</span><input name="due_date" type="date" /></label>
           <label><span>Sumber transaksi *</span><select name="source_kind">
@@ -95,6 +115,7 @@ export function Debts() {
       <div id="debt-detail"></div>
     </section>
   `;
+  bindPriceInputSteppers(root);
 
   const form = root.querySelector("#debt-form");
   const errorBox = root.querySelector("#debt-form-error");
@@ -154,8 +175,8 @@ export function Debts() {
     const data = new FormData(form);
     const amount = String(data.get("initial_amount") || "");
     if (!String(data.get("party_name") || "").trim() || !String(data.get("description") || "").trim() ||
-        !isDecimalValue(amount, 4, { min: "0.0001" })) {
-      errorBox.textContent = "Isi nama, keterangan, dan nominal yang lebih besar dari nol.";
+        !isWholeRupiahAmount(amount)) {
+      errorBox.textContent = "Isi nama, keterangan, dan nominal Rupiah bulat yang lebih besar dari Rp0.";
       return;
     }
     if (data.get("due_date") && data.get("due_date") < data.get("transaction_date")) {
@@ -228,9 +249,21 @@ export function Debts() {
       }
       if (paymentButton) {
         currentPaymentRequestId = null;
-        root.querySelector("#debt-detail").innerHTML = `<form class="panel debt-payment-form entity-form" id="debt-payment-form" data-debt-id="${entry.id}" data-remaining="${escapeHtml(entry.remaining_amount)}">
+        root.querySelector("#debt-detail").innerHTML = `<form class="panel debt-payment-form entity-form" id="debt-payment-form" data-debt-id="${entry.id}" data-remaining="${escapeHtml(entry.remaining_amount)}" novalidate>
           <header class="panel__header"><div><span class="eyebrow">Pembayaran</span><h3>${escapeHtml(entry.party_name)}</h3><p class="muted">Sisa ${formatRupiahExact(entry.remaining_amount)}</p></div><button class="text-button" type="button" id="debt-close-detail">Tutup</button></header>
-          <label><span>Jumlah dibayar (Rp) *</span><input name="payment_amount" type="number" min="0.0001" step="0.0001" max="${escapeHtml(entry.remaining_amount)}" inputmode="decimal" required /></label>
+          <label><span>Jumlah dibayar (Rp) *</span>${priceInputMarkup({
+            name: "payment_amount",
+            ariaLabel: "Jumlah pembayaran dalam Rupiah",
+            shortcuts: DEFAULT_PRICE_SHORTCUTS,
+            defaultShortcut: "250",
+            min: "0",
+            max: entry.remaining_amount,
+            step: "250",
+            inputMode: "numeric",
+            stepperLabel: "nominal pembayaran",
+            integerOnly: true,
+            required: true,
+          })}</label>
           <label><span>Tanggal pembayaran *</span><input name="payment_date" type="date" value="${today}" required /></label>
           <label><span>Catatan</span><input name="payment_note" maxlength="500" placeholder="Keterangan tambahan, jika ada" /></label>
           <p class="form-error" id="debt-payment-error" role="alert"></p>
@@ -265,8 +298,8 @@ export function Debts() {
     const remaining = paymentForm.dataset.remaining;
     const error = paymentForm.querySelector("#debt-payment-error");
     error.textContent = "";
-    if (!isDecimalValue(amount, 4, { min: "0.0001" }) || compareDecimal(amount, remaining, 4) > 0) {
-      error.textContent = "Jumlah pembayaran harus lebih dari nol dan tidak boleh melebihi sisa.";
+    if (!isWholeRupiahAmount(amount) || compareDecimal(amount, remaining, 4) > 0) {
+      error.textContent = "Jumlah pembayaran harus berupa Rupiah bulat, lebih dari Rp0, dan tidak boleh melebihi sisa.";
       return;
     }
     if (!paymentForm.elements.payment_date.value) {
