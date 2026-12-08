@@ -18,7 +18,7 @@ function expandExponent(value) {
   return `${match[1]}${digits.slice(0, decimalPosition)}.${digits.slice(decimalPosition)}`;
 }
 
-export function formatNumberId(value) {
+export function formatNumberId(value, { maximumFractionDigits = null } = {}) {
   const raw = value === null || value === undefined || value === ""
     ? "0"
     : String(value).trim();
@@ -26,9 +26,25 @@ export function formatNumberId(value) {
   const match = /^([+-]?)(\d+)(?:\.(\d*))?$/.exec(expanded);
   if (!match) return "—";
 
-  const integer = match[2].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  const fraction = (match[3] || "").replace(/0+$/, "");
-  const isZero = BigInt(match[2]) === 0n && !fraction;
+  let integerPart = match[2];
+  let fractionPart = match[3] || "";
+  if (maximumFractionDigits !== null) {
+    if (!Number.isInteger(maximumFractionDigits) || maximumFractionDigits < 0) return "—";
+    if (fractionPart.length > maximumFractionDigits) {
+      const factor = 10n ** BigInt(maximumFractionDigits);
+      const keptFraction = fractionPart.slice(0, maximumFractionDigits).padEnd(maximumFractionDigits, "0");
+      const scaled = BigInt(integerPart) * factor + BigInt(keptFraction || "0");
+      const rounded = scaled + (fractionPart[maximumFractionDigits] >= "5" ? 1n : 0n);
+      integerPart = String(rounded / factor);
+      fractionPart = maximumFractionDigits > 0
+        ? String(rounded % factor).padStart(maximumFractionDigits, "0")
+        : "";
+    }
+  }
+
+  const integer = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const fraction = fractionPart.replace(/0+$/, "");
+  const isZero = BigInt(integerPart) === 0n && !fraction;
   const sign = match[1] === "-" && !isZero ? "-" : "";
   return `${sign}${integer}${fraction ? `,${fraction}` : ""}`;
 }

@@ -4,7 +4,7 @@ import {
   getStaffOperationalDashboard,
 } from "../services/reportService.js";
 import { compareDecimal } from "../utils/decimal.js";
-import { formatRupiahExact } from "../utils/currency.js";
+import { formatRupiah } from "../utils/currency.js";
 import { formatNumberId, formatPercent, formatQuantity } from "../utils/numberFormat.js";
 import { formatJakartaDate } from "../utils/reportDate.js";
 import { escapeHtml } from "../utils/escapeHtml.js";
@@ -12,9 +12,15 @@ import { isOwner } from "../utils/permissions.js";
 import { getOperationalPreferences } from "../services/settingsService.js";
 import { notify } from "../components/Notification.js";
 import { batchLabelTitle, getBatchLabels } from "../utils/batchLabel.js";
+import { getOwnerPhase9Dashboard } from "../services/debtService.js";
+import { getJakartaDate } from "../utils/reportDate.js";
 
 function count(value) {
   return formatNumberId(value);
+}
+
+function formatDashboardMoney(value) {
+  return formatRupiah(value, { maximumFractionDigits: 0 });
 }
 
 function trendChart(trend) {
@@ -43,7 +49,7 @@ function trendChart(trend) {
   }).join("");
   const dots = coordinates.map((point, index) => `
     <circle cx="${point.x}" cy="${point.y}" r="3.5" class="analytics-chart__dot">
-      <title>${escapeHtml(formatJakartaDate(trend[index].date))}: ${escapeHtml(formatRupiahExact(trend[index].revenue))}</title>
+      <title>${escapeHtml(formatJakartaDate(trend[index].date))}: ${escapeHtml(formatDashboardMoney(trend[index].revenue))}</title>
     </circle>
   `).join("");
   const labels = trend.map((row, index) => {
@@ -102,6 +108,9 @@ function ownerMarkup() {
       </section>
       <section class="metric-grid analytics-inventory" id="dashboard-inventory">
         <p class="panel table-message" role="status">Memuat kondisi stok...</p>
+      </section>
+      <section class="metric-grid analytics-inventory" id="dashboard-phase9">
+        <p class="panel table-message" role="status">Memuat saldo utang, piutang, dan pemakaian...</p>
       </section>
       <div class="analytics-two-column">
         <section class="panel analytics-panel">
@@ -197,10 +206,10 @@ export function Dashboard(profile) {
         const label = { today: "Hari ini", week: "Minggu ini", month: "Bulan ini" }[key];
         return `<article class="metric-card analytics-finance-card">
           <span>Omzet ${label.toLocaleLowerCase("id-ID")}</span>
-          <strong>${formatRupiahExact(period.revenue)}</strong>
-          <small>${count(period.transaction_count)} transaksi · rata-rata ${formatRupiahExact(period.average_transaction)}</small>
+          <strong class="metric-card__amount">${formatDashboardMoney(period.revenue)}</strong>
+          <small>${count(period.transaction_count)} transaksi · rata-rata ${formatDashboardMoney(period.average_transaction)}</small>
           <small class="analytics-comparison">${comparisonText(period.revenue_change_percent)}</small>
-          <small>Laba kotor ${formatRupiahExact(period.gross_profit)}</small>
+          <small>Laba kotor ${formatDashboardMoney(period.gross_profit)}</small>
         </article>`;
       }).join("");
       root.querySelector("#dashboard-trend").innerHTML = trendChart(data.trend || []);
@@ -210,7 +219,7 @@ export function Dashboard(profile) {
         <article class="metric-card"><span>Produk aktif</span><strong>${count(stock.active_products)}</strong></article>
         <article class="metric-card metric-card--alert"><span>Stok menipis</span><strong>${preferences.low_stock_alert_enabled ? count(stock.low_stock_count) : "Nonaktif"}</strong></article>
         <article class="metric-card metric-card--alert"><span>Stok habis</span><strong>${count(stock.out_of_stock_count)}</strong></article>
-        <article class="metric-card"><span>Nilai persediaan</span><strong>${formatRupiahExact(stock.stock_value)}</strong><small>Berdasarkan nilai batch aktif</small></article>
+        <article class="metric-card"><span>Nilai persediaan</span><strong class="metric-card__amount">${formatDashboardMoney(stock.stock_value)}</strong><small>Berdasarkan nilai batch aktif</small></article>
       `;
       const mismatch = Number(stock.inconsistent_product_count || 0);
       const movementMismatch = Number(stock.movement_mismatch_count || 0);
@@ -228,6 +237,25 @@ export function Dashboard(profile) {
         inventory.expiration_summary?.alerts || [],
         preferences.expiration_alert_enabled,
       );
+      try {
+        const asOf = getJakartaDate();
+        const summary = await getOwnerPhase9Dashboard(`${asOf.slice(0, 7)}-01`, asOf);
+        root.querySelector("#dashboard-phase9").innerHTML = `
+          <article class="metric-card"><span>Sisa utang toko</span><strong class="metric-card__amount">${formatDashboardMoney(summary.payable_balance)}</strong></article>
+          <article class="metric-card"><span>Piutang belum diterima</span><strong class="metric-card__amount">${formatDashboardMoney(summary.receivable_balance)}</strong></article>
+          <article class="metric-card"><span>Pembayaran utang bulan ini</span><strong class="metric-card__amount">${formatDashboardMoney(summary.payable_paid_period)}</strong></article>
+          <article class="metric-card"><span>Penerimaan piutang bulan ini</span><strong class="metric-card__amount">${formatDashboardMoney(summary.receivable_collected_period)}</strong></article>
+          <article class="metric-card"><span>Catatan belum lunas</span><strong>${count(summary.open_debt_count)}</strong></article>
+          <article class="metric-card"><span>Kredit lama perlu dicocokkan</span><strong>${count(summary.unreconciled_legacy_credit_sales_count)}</strong><small>Nilai transaksi ${formatDashboardMoney(summary.unreconciled_legacy_credit_sales_value)}; bukan saldo terverifikasi.</small></article>
+          <article class="metric-card"><span>Nilai barang dipakai bulan ini</span><strong class="metric-card__amount">${formatDashboardMoney(summary.internal_usage_value_period)}</strong></article>
+          <a class="secondary-button analytics-link" href="#/debts">Buka utang & piutang</a>
+        `;
+      } catch (phaseError) {
+        root.querySelector("#dashboard-phase9").innerHTML = `
+          <article class="metric-card"><span>Utang, piutang, dan pemakaian</span><strong>Belum tersedia</strong>
+            <small>Jalankan migration 012 dan 013 di Supabase untuk mengaktifkan ringkasan ini.</small></article>
+        `;
+      }
     } catch (error) {
       showError(error);
     }

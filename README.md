@@ -42,6 +42,8 @@ Migration tersedia di `supabase/migrations/` dan dijalankan berurutan:
 9. `009_store_preferences.sql` (preferensi toko, receipt, shortcut harga, dan akses logo)
 10. `010_receipt_footer.sql` (menambahkan kolom footer struk yang terlewat pada migration 009)
 11. `011_safe_stock_adjustment.sql` (RPC penyesuaian stok dengan hasil tanpa data harga pokok)
+12. `012_internal_usage_movement_type.sql` (menambahkan jenis pergerakan barang yang dipakai sendiri)
+13. `013_debt_usage_and_stock_units.sql` (utang/piutang, pembelian dan penjualan kredit, pemakaian sendiri, koreksi stok per satuan, dan ringkasan laporan)
 
 Jalankan semua file dari Supabase Dashboard:
 
@@ -50,10 +52,17 @@ Jalankan semua file dari Supabase Dashboard:
 3. Untuk pengaturan Phase 7, jalankan `009_store_preferences.sql` setelah `008_reporting_analytics.sql` berhasil. Jika `009` sudah terlanjur dijalankan, jalankan `010_receipt_footer.sql` setelahnya.
 4. Jalankan `011_safe_stock_adjustment.sql` setelah migration sebelumnya untuk mengaktifkan halaman penyesuaian stok.
 5. Periksa pesan error sebelum melanjutkan; jangan jalankan ulang migration yang sudah tercatat.
+6. Untuk Phase 9, jalankan `012_internal_usage_movement_type.sql` lalu `013_debt_usage_and_stock_units.sql` satu per satu setelah migration `001`–`011` selesai.
 
 Jalankan migration dari Supabase Dashboard satu per satu setelah membaca isinya. Perintah `supabase db push` menerapkan semua migration yang tertunda dan tidak digunakan oleh alur manual project ini.
 
 Migration menyiapkan tabel produk, kategori, pemasok, pembelian, penjualan, batch, pergerakan stok, profil, pengaturan toko, RLS, Storage bucket, dan fungsi atomik.
+
+Migration `012`–`013` belum dijalankan otomatis oleh aplikasi. Jalankan manual melalui SQL Editor Supabase hanya jika migration sebelumnya sudah tercatat berhasil. Migration ini mempertahankan transaksi lama; data pembelian lama diberi status `unknown`, karena aplikasi tidak dapat memastikan apakah pembayaran lamanya sudah diterima. Utang/piutang pribadi tidak masuk ke ringkasan keuangan toko.
+
+Phase 9 menambahkan RPC yang aman untuk mencatat pembayaran sebagian/pelunasan, penjualan dan pembelian kredit, pemakaian sendiri dengan pengurangan stok serta snapshot HPP, dan penyesuaian stok menggunakan satuan produk yang telah dikonfigurasi. Akses catatan utang/piutang dan laporan keuangan dibatasi Owner; Staff tetap hanya dapat melihat riwayat operasional pemakaian tanpa nilai modal. Tinjau kedua migration sebelum menjalankannya di proyek Supabase.
+
+Penjualan lama dengan metode `credit` tidak otomatis dimasukkan sebagai saldo piutang karena migration sebelumnya tidak menyimpan riwayat pembayaran piutang; Dashboard dan Laporan menandainya sebagai kredit lama yang perlu dicocokkan, dengan nilai transaksi yang bukan saldo terverifikasi. Pergerakan stok lama diisi dengan satuan dasar, atau dengan snapshot transaksi jika detail lama dapat dicocokkan secara unik.
 
 ## Storage gambar produk
 

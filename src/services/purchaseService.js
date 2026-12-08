@@ -7,7 +7,7 @@ function requireSupabase() {
 }
 
 const PURCHASE_DETAILS = `
-  id, supplier_id, reference_number, total_amount, status, purchase_date, created_at,
+  id, supplier_id, reference_number, total_amount, status, payment_status, purchase_date, created_at,
   suppliers(name),
   purchase_items(
     id, product_id, quantity, purchase_price, subtotal,
@@ -28,12 +28,24 @@ export async function listRecentPurchases() {
   return data;
 }
 
-export async function createPurchase({ supplierId, referenceNumber, items }) {
+export async function createPurchase({
+  supplierId,
+  referenceNumber,
+  items,
+  paymentStatus,
+  dueDate,
+  purchaseDate,
+  requestId,
+}) {
   requireSupabase();
-  const { data, error } = await supabase.rpc("record_purchase", {
+  const { data, error } = await supabase.rpc("record_purchase_with_terms", {
     p_supplier_id: supplierId,
     p_reference_number: referenceNumber || null,
     p_items: items,
+    p_payment_status: paymentStatus,
+    p_due_date: dueDate || null,
+    p_purchase_date: purchaseDate,
+    p_request_id: requestId,
   });
   if (error) throw error;
   return data;

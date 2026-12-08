@@ -26,6 +26,8 @@ export function Purchases() {
           <label><span>Pemasok *</span><select name="supplier_id" required><option value="">Memuat pemasok...</option></select></label>
           <label><span>Tanggal pembelian *</span><input name="purchase_date" type="date" required /></label>
           <label><span>Nomor referensi / invoice</span><input name="reference_number" maxlength="120" /></label>
+          <label><span>Status pembayaran *</span><select name="payment_status"><option value="paid">Tunai / sudah dibayar</option><option value="credit">Kredit / masih menjadi utang</option></select><small>Pembelian kredit otomatis dicatat sebagai utang toko.</small></label>
+          <label id="purchase-due-date-field" hidden><span>Jatuh tempo pembayaran</span><input name="due_date" type="date" /></label>
         </div>
         <div class="purchase-items-heading">
           <h3>Barang</h3><button class="secondary-button" id="add-purchase-line" type="button">Tambah barang</button>
@@ -43,8 +45,8 @@ export function Purchases() {
       </header>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Tanggal</th><th>Pemasok</th><th>Referensi</th><th>Barang</th><th>Total</th></tr></thead>
-          <tbody id="purchases-body"><tr><td colspan="5" class="table-message">Memuat pembelian...</td></tr></tbody>
+          <thead><tr><th>Tanggal</th><th>Pemasok</th><th>Referensi</th><th>Status bayar</th><th>Barang</th><th>Total</th></tr></thead>
+          <tbody id="purchases-body"><tr><td colspan="6" class="table-message">Memuat pembelian...</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -56,6 +58,7 @@ export function Purchases() {
   let suppliers = [];
   let products = [];
   let priceShortcuts = [...DEFAULT_PRICE_SHORTCUTS];
+  let pendingPurchaseRequest = null;
 
   function productOptions() {
     return `<option value="">Pilih produk</option>${products
@@ -78,7 +81,7 @@ export function Purchases() {
         <label><span>Produk *</span><select class="line-product">${productOptions()}</select></label>
         <label><span>Satuan beli *</span><select class="line-unit" disabled><option value="">Pilih produk dahulu</option></select></label>
         <label><span>Jumlah *</span><input class="line-quantity" type="number" min="1" step="1" inputmode="numeric" placeholder="0" /></label>
-        <label><span>Harga per satuan (Rp) *</span>${priceInputMarkup({ className: "line-price", value: "", ariaLabel: "Harga beli per satuan", shortcuts: priceShortcuts })}</label>
+        <label><span>Harga modal per satuan (Rp) *</span>${priceInputMarkup({ className: "line-price", value: "", ariaLabel: "Harga modal per satuan", shortcuts: priceShortcuts })}<small>Harga yang dibayar atau ditagihkan pemasok untuk satu satuan.</small></label>
         <label><span>Nomor batch</span><input class="line-batch" maxlength="100" placeholder="Opsional" /></label>
         <label><span>Kedaluwarsa</span><input class="line-expiration" type="date" /></label>
       </div>
@@ -144,7 +147,7 @@ export function Purchases() {
 
   function renderHistory(purchases) {
     if (!purchases.length) {
-      historyBody.innerHTML = '<tr><td colspan="5" class="table-message">Belum ada transaksi pembelian.</td></tr>';
+      historyBody.innerHTML = '<tr><td colspan="6" class="table-message">Belum ada transaksi pembelian.</td></tr>';
       return;
     }
     historyBody.innerHTML = purchases.map((purchase) => {
@@ -155,6 +158,7 @@ export function Purchases() {
         <td>${escapeHtml(purchase.purchase_date)}</td>
         <td>${escapeHtml(purchase.suppliers?.name || "Tanpa pemasok")}</td>
         <td>${escapeHtml(purchase.reference_number || "-")}</td>
+        <td>${purchase.payment_status === "credit" ? "Kredit / utang" : purchase.payment_status === "paid" ? "Tunai / dibayar" : "Belum diketahui"}</td>
         <td>${escapeHtml(names || "-")}</td>
         <td>${formatRupiah(purchase.total_amount)}</td>
       </tr>`;
@@ -162,11 +166,11 @@ export function Purchases() {
   }
 
   async function loadHistory() {
-    historyBody.innerHTML = '<tr><td colspan="5" class="table-message">Memuat pembelian...</td></tr>';
+    historyBody.innerHTML = '<tr><td colspan="6" class="table-message">Memuat pembelian...</td></tr>';
     try {
       renderHistory(await listRecentPurchases());
     } catch (error) {
-      historyBody.innerHTML = `<tr><td colspan="5" class="table-message table-message--error">${escapeHtml(error.message || "Gagal memuat riwayat pembelian.")}</td></tr>`;
+      historyBody.innerHTML = `<tr><td colspan="6" class="table-message table-message--error">${escapeHtml(error.message || "Gagal memuat riwayat pembelian.")}</td></tr>`;
       notify(error.message || "Gagal memuat riwayat pembelian.", "error");
     }
   }
@@ -204,11 +208,15 @@ export function Purchases() {
     } catch (error) {
       root.querySelector("#purchase-error").textContent = error.message || "Gagal memuat data pembelian.";
       notify(error.message || "Gagal memuat data pembelian.", "error");
-      historyBody.innerHTML = `<tr><td colspan="5" class="table-message table-message--error">${escapeHtml(error.message || "Gagal memuat pembelian.")}</td></tr>`;
+      historyBody.innerHTML = `<tr><td colspan="6" class="table-message table-message--error">${escapeHtml(error.message || "Gagal memuat pembelian.")}</td></tr>`;
     }
   }
 
   root.querySelector("#add-purchase-line").addEventListener("click", addLine);
+  form.querySelector('[name="payment_status"]').addEventListener("change", (event) => {
+    root.querySelector("#purchase-due-date-field").hidden = event.target.value !== "credit";
+    if (event.target.value !== "credit") pendingPurchaseRequest = null;
+  });
   bindPriceInputSteppers(linesRoot);
   linesRoot.addEventListener("input", (event) => {
     const line = event.target.closest(".purchase-line");
@@ -277,14 +285,33 @@ export function Purchases() {
     }
 
     const button = root.querySelector("#save-purchase");
+    const referenceNumber = form.querySelector('[name="reference_number"]').value.trim();
+    const paymentStatus = form.querySelector('[name="payment_status"]').value;
+    const dueDate = form.querySelector('[name="due_date"]').value || null;
+    const requestPayload = JSON.stringify([
+      supplierId,
+      referenceNumber,
+      items,
+      paymentStatus,
+      dueDate,
+      purchaseDate,
+    ]);
+    if (!pendingPurchaseRequest || pendingPurchaseRequest.payload !== requestPayload) {
+      pendingPurchaseRequest = { payload: requestPayload, requestId: crypto.randomUUID() };
+    }
     button.disabled = true;
     button.textContent = "Menyimpan...";
     try {
       await createPurchase({
         supplierId,
-        referenceNumber: form.querySelector('[name="reference_number"]').value.trim(),
+        referenceNumber,
         items,
+        paymentStatus,
+        dueDate,
+        purchaseDate,
+        requestId: pendingPurchaseRequest.requestId,
       });
+      pendingPurchaseRequest = null;
       form.querySelector('[name="reference_number"]').value = "";
       for (const line of lines) {
         line.querySelector(".line-product").value = "";

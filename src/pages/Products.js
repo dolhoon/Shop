@@ -161,7 +161,7 @@ export function Products(profile) {
             : '<label><span>Satuan dasar *</span><input name="unit" maxlength="30" required value="pcs" /></label>'}
           <label><span>Stok minimum</span><input name="minimum_stock" type="number" min="0" step="${quantityInputAttributes(product?.unit || "pcs").step}" inputmode="${quantityInputAttributes(product?.unit || "pcs").inputmode}" value="${escapeHtml(product?.minimum_stock ?? minimumStockDefault)}" /></label>
           ${owner ? `
-            ${!editing ? `<label><span>Harga jual dasar (Rp)</span>${priceInputMarkup({ name: "selling_price", value: "0", ariaLabel: "Harga jual dasar", shortcuts: priceShortcuts })}<small>Harga satuan lain dapat diatur setelah produk dibuat.</small></label><label><span>Harga pokok awal (Rp)</span>${priceInputMarkup({ name: "purchase_price", value: "0", ariaLabel: "Harga pokok awal", shortcuts: priceShortcuts })}<small>Harga pokok berikutnya diperbarui melalui transaksi pembelian.</small></label>` : ""}
+            ${!editing ? `            <label><span>Harga jual dasar (Rp)</span>${priceInputMarkup({ name: "selling_price", value: "0", ariaLabel: "Harga jual dasar", shortcuts: priceShortcuts })}<small>Harga yang dibayar pelanggan untuk satu satuan dasar.</small></label><label><span>Harga modal awal (Rp)</span>${priceInputMarkup({ name: "purchase_price", value: "0", ariaLabel: "Harga modal awal", shortcuts: priceShortcuts })}<small>Harga saat toko membeli barang; modal berikutnya dicatat lewat pembelian.</small></label>` : ""}
           ` : ""}
         </div>
         <label><span>Deskripsi</span><textarea name="description" rows="3" maxlength="1000">${escapeHtml(product?.description || "")}</textarea></label>
@@ -285,7 +285,7 @@ export function Products(profile) {
     return units.map((unit) => `
       <div class="unit-editor-row" data-unit-row>
         <label><span>Nama satuan</span><input class="unit-name-input" maxlength="30" value="${escapeHtml(unit.name || "")}" /></label>
-        <label><span>Isi ke satuan dasar</span><input class="unit-factor-input" type="number" min="0.000001" step="0.000001" value="${escapeHtml(unit.conversion_factor ?? "")}" /></label>
+        <label><span>Isi per satuan</span><input class="unit-factor-input" type="number" min="0.000001" step="0.000001" value="${escapeHtml(unit.conversion_factor ?? "")}" /><small>Contoh: 1 dus berisi 24 pcs.</small></label>
         <label><span>Harga jual (Rp)</span>${priceInputMarkup({ className: "unit-price-input", value: unit.selling_price ?? 0, ariaLabel: `Harga jual ${unit.name || "satuan"}`, shortcuts: priceShortcuts })}</label>
         <div class="unit-price-hint">
           <span class="unit-recommendation muted"></span>
@@ -327,7 +327,7 @@ export function Products(profile) {
           </select></label>
           <label><span>Target keuntungan (%)</span><input name="target_profit_rate" type="number" min="0" max="999.9999" step="0.0001" value="${escapeHtml(product.target_profit_rate ?? profitDefaults.rate)}" /></label>
         </div>
-        <div class="unit-editor-heading"><div><strong>Satuan tambahan</strong><small>Faktor konversi dihitung terhadap satuan dasar.</small></div><button class="secondary-button" id="add-unit" type="button">Tambah satuan</button></div>
+        <div class="unit-editor-heading"><div><strong>Satuan tambahan</strong><small>Masukkan isi untuk produk ini. Contoh: 1 dus = 24 pcs.</small></div><button class="secondary-button" id="add-unit" type="button">Tambah satuan</button></div>
         <div class="unit-editor-rows" id="unit-rows">${renderUnitRows(variants)}</div>
         <p class="form-note">Perubahan modal hanya memperbarui saran. Harga jual tersimpan tidak berubah sampai disimpan atau dipilih sebagai saran.</p>
         <p class="form-error" id="pricing-error" role="alert"></p>

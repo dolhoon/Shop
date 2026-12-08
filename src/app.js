@@ -11,6 +11,8 @@ import { POS } from "./pages/POS.js";
 import { Reports } from "./pages/Reports.js";
 import { Settings } from "./pages/Settings.js";
 import { Stock } from "./pages/Stock.js";
+import { Debts } from "./pages/Debts.js";
+import { Usage } from "./pages/Usage.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { Header } from "./components/Header.js";
 import { notify } from "./components/Notification.js";
@@ -29,6 +31,8 @@ const TITLES = {
   history: "Riwayat Stok",
   reports: "Analitik & Laporan",
   settings: "Pengaturan",
+  debts: "Utang & Piutang",
+  usage: "Pemakaian Dapur",
 };
 
 let profile = null;
@@ -55,7 +59,9 @@ function renderPlaceholder(route) {
   if (route === "dashboard") return Dashboard(profile);
   if (route === "products") return Products(profile);
   if (route === "categories") return Categories(profile);
-  if (route === "stock") return Stock();
+  if (route === "stock") return Stock(profile);
+  if (route === "usage") return Usage(profile);
+  if (route === "debts" && isOwner(profile)) return Debts();
   if (route === "sales") return POS(profile);
   if (route === "suppliers" && isOwner(profile)) return Suppliers(profile);
   if (route === "purchases" && isOwner(profile)) return Purchases(profile);
@@ -67,7 +73,7 @@ function renderPlaceholder(route) {
 
 function renderAuthenticated() {
   currentRoute = getRoute();
-  if (["reports", "settings", "suppliers", "purchases"].includes(currentRoute) && !isOwner(profile)) {
+  if (["reports", "settings", "suppliers", "purchases", "debts"].includes(currentRoute) && !isOwner(profile)) {
     currentRoute = "dashboard";
     window.location.hash = "#/dashboard";
   }

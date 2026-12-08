@@ -12,6 +12,7 @@ import {
   getStorePreferences,
 } from "../services/settingsService.js";
 import { formatNumberId, formatQuantity } from "../utils/numberFormat.js";
+import { getJakartaDate } from "../utils/reportDate.js";
 import { isQuantityValid, quantityChange, quantityInputAttributes } from "../utils/quantity.js";
 import {
   bindPriceInputSteppers,
@@ -67,11 +68,17 @@ export function POS(profile) {
               <option value="cash">Tunai</option>
               <option value="transfer">Transfer</option>
               <option value="qris">QRIS</option>
+              <option value="credit">Kredit / belum dibayar</option>
             </select>
           </label>
           <div id="pos-cash-fields">
             <label><span>Uang diterima (Rp) *</span>${priceInputMarkup({ id: "pos-cash-received", value: "", ariaLabel: "Uang diterima", shortcuts: DEFAULT_PRICE_SHORTCUTS })}</label>
             <div class="pos-change"><span>Kembalian</span><strong id="pos-change">—</strong></div>
+          </div>
+          <div id="pos-credit-fields" hidden>
+            <label><span>Nama pelanggan *</span><input id="pos-credit-customer" type="text" maxlength="160" placeholder="Nama yang akan membayar" /></label>
+            <label><span>Jatuh tempo (opsional)</span><input id="pos-credit-due-date" type="date" /></label>
+            <small>Transaksi dicatat sebagai piutang; pembayaran nanti dicatat di Utang & Piutang.</small>
           </div>
         </div>
         <p class="pos-inline-message" id="pos-checkout-feedback" aria-live="polite"></p>
@@ -90,6 +97,7 @@ export function POS(profile) {
   let categories = [];
   let cart = [];
   let isSubmitting = false;
+  let pendingCreditRequest = null;
   let priceShortcuts = [...DEFAULT_PRICE_SHORTCUTS];
   let receiptPreferences = {
     store_name: "Toko Ujang",
@@ -270,7 +278,9 @@ export function POS(profile) {
 
     const method = root.querySelector("#pos-payment-method").value;
     const cashFields = root.querySelector("#pos-cash-fields");
+    const creditFields = root.querySelector("#pos-credit-fields");
     cashFields.hidden = method !== "cash";
+    creditFields.hidden = method !== "credit";
     let change = "—";
     if (cart.length > 0 && method === "cash" && !errorMessages.length) {
       const received = root.querySelector("#pos-cash-received").value;
@@ -281,6 +291,10 @@ export function POS(profile) {
       } else {
         change = formatRupiahExact(subtractMoney(received, totals.total));
       }
+    }
+    if (cart.length > 0 && method === "credit" &&
+        !root.querySelector("#pos-credit-customer").value.trim()) {
+      errorMessages.push("Masukkan nama pelanggan untuk transaksi kredit.");
     }
     root.querySelector("#pos-change").textContent = change;
     root.querySelector("#pos-checkout-feedback").textContent = errorMessages[0] || "";
@@ -377,7 +391,7 @@ export function POS(profile) {
     const dateText = Number.isNaN(timestamp.getTime())
       ? escapeHtml(data.created_at || "-")
       : new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(timestamp);
-    const paymentLabels = { cash: "Tunai", transfer: "Transfer", qris: "QRIS" };
+    const paymentLabels = { cash: "Tunai", transfer: "Transfer", qris: "QRIS", credit: "Kredit / belum dibayar" };
     const discountLabel = data.discount_type === "percent"
       ? `Diskon (${escapeHtml(formatNumberId(data.discount_value))}%)`
       : data.discount_type === "amount" ? "Diskon nominal" : "Diskon";
@@ -417,6 +431,7 @@ export function POS(profile) {
         <div><span>${discountLabel}</span><span>−${formatRupiahExact(data.discount_amount)}</span></div>
         <div class="receipt-total"><strong>Total</strong><strong>${formatRupiahExact(data.total_amount)}</strong></div>
         <div><span>Pembayaran</span><span>${paymentLabels[data.payment_method] || escapeHtml(data.payment_method)}</span></div>
+        ${data.payment_method === "credit" ? `<div><span>Pelanggan</span><span>${escapeHtml(data.customer_name || "—")}</span></div>${data.due_date ? `<div><span>Jatuh tempo</span><span>${escapeHtml(data.due_date)}</span></div>` : ""}` : ""}
         ${data.payment_method === "cash" ? `
           <div><span>Uang diterima</span><span>${formatRupiahExact(data.cash_received)}</span></div>
           <div><span>Kembalian</span><span>${formatRupiahExact(data.change_amount)}</span></div>
@@ -450,6 +465,9 @@ export function POS(profile) {
       root.querySelector("#pos-discount-type").value = "none";
       root.querySelector("#pos-discount-value").value = "0";
       root.querySelector("#pos-cash-received").value = "";
+      root.querySelector("#pos-credit-customer").value = "";
+      root.querySelector("#pos-credit-due-date").value = "";
+      pendingCreditRequest = null;
       root.querySelector("#pos-error").textContent = "";
       receiptRoot.hidden = true;
       receiptRoot.replaceChildren();
@@ -515,9 +533,11 @@ export function POS(profile) {
   root.querySelector("#pos-discount-value").addEventListener("input", renderSummary);
   root.querySelector("#pos-payment-method").addEventListener("change", (event) => {
     if (event.target.value !== "cash") root.querySelector("#pos-cash-received").value = "";
+    if (event.target.value !== "credit") pendingCreditRequest = null;
     renderSummary();
   });
   root.querySelector("#pos-cash-received").addEventListener("input", renderSummary);
+  root.querySelector("#pos-credit-customer").addEventListener("input", renderSummary);
   bindPriceInputSteppers(root);
 
   submitButton.addEventListener("click", async () => {
@@ -544,31 +564,59 @@ export function POS(profile) {
       }
       cashReceived = cashInput;
     }
+    const customerName = root.querySelector("#pos-credit-customer").value.trim();
+    const dueDate = root.querySelector("#pos-credit-due-date").value;
+    if (paymentMethod === "credit" && !customerName) {
+      errorBox.textContent = "Masukkan nama pelanggan untuk transaksi kredit.";
+      return;
+    }
+    if (paymentMethod === "credit" && dueDate && dueDate < getJakartaDate()) {
+      errorBox.textContent = "Tanggal jatuh tempo tidak boleh di masa lalu.";
+      return;
+    }
+    const saleItems = cart.map((item) => ({
+      productId: item.product.id,
+      unitId: item.unitId,
+      quantity: item.quantity,
+      expectedPrice: item.unitPrice,
+    }));
+    if (paymentMethod === "credit") {
+      const requestPayload = JSON.stringify([
+        saleItems,
+        totals.discountType,
+        totals.discountValue,
+        customerName,
+        dueDate,
+      ]);
+      if (!pendingCreditRequest || pendingCreditRequest.payload !== requestPayload) {
+        pendingCreditRequest = { payload: requestPayload, requestId: crypto.randomUUID() };
+      }
+    }
 
     isSubmitting = true;
     submitButton.disabled = true;
     submitButton.textContent = "Memproses...";
     try {
       const result = await recordSale({
-        items: cart.map((item) => ({
-          productId: item.product.id,
-          unitId: item.unitId,
-          quantity: item.quantity,
-          expectedPrice: item.unitPrice,
-        })),
+        items: saleItems,
         paymentMethod,
         discountType: totals.discountType,
         discountValue: totals.discountValue,
         cashReceived,
+        customerName,
+        dueDate,
+        requestId: pendingCreditRequest?.requestId || null,
       });
       if (!result?.sale_id || !Array.isArray(result.items)) {
         cart = [];
+        pendingCreditRequest = null;
         errorBox.textContent = "Transaksi sudah tersimpan, tetapi struk tidak terbaca. Jangan ulangi; minta Owner memeriksa transaksi.";
         notify(errorBox.textContent, "error");
         await loadCatalog();
         return;
       }
       cart = [];
+      pendingCreditRequest = null;
       root.querySelector("#pos-error").textContent = "";
       showReceipt(result);
       notify("Transaksi berhasil disimpan.");

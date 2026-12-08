@@ -107,6 +107,21 @@
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .stock-page { display: grid; gap: 16px; }
 .stock-page .entity-form fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; border: 0; padding: 0; }
+.usage-page .entity-form fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; border: 0; padding: 0; }
+.usage-page, .debt-page { display: grid; gap: 16px; min-width: 0; }
+.debt-page .panel, .usage-page .panel { min-width: 0; }
+.debt-filters { display: grid; grid-template-columns: minmax(180px, 1.5fr) repeat(4, minmax(120px, 1fr)) auto; align-items: end; gap: 9px; margin-bottom: 14px; }
+.debt-filters input, .debt-filters select { width: 100%; min-width: 0; min-height: 42px; border: 1px solid var(--beige); border-radius: 6px; padding: 8px 10px; background: white; color: var(--charcoal); }
+.debt-filters .secondary-button { min-height: 42px; }
+.debt-detail, .debt-payment-form { margin-top: 16px; }
+.debt-detail h3, .debt-payment-form h3 { font-size: 1.35rem; }
+.debt-detail h4 { margin: 16px 0 8px; font-size: 0.9rem; }
+.debt-detail ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 0.82rem; }
+.debt-table { min-width: 900px; }
+.phase9-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.phase9-report-grid > section { min-width: 0; border-top: 1px solid var(--beige); padding-top: 12px; }
+.phase9-report-grid h3 { margin-bottom: 10px; font-size: 1.2rem; }
+.phase9-report-grid p { color: var(--charcoal); font-size: 0.85rem; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .form-actions .primary-button { width: auto; min-height: 42px; padding: 0 16px; }
 .price-input-control { display: grid; grid-template-columns: 36px minmax(70px, 1fr) minmax(90px, auto) 36px; align-items: center; gap: 5px; }
@@ -338,8 +353,15 @@
 .analytics-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .analytics-periods { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
 .analytics-inventory { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
+.analytics-page .metric-card { min-width: 0; }
 .analytics-finance-card { min-width: 0; }
 .analytics-finance-card strong { overflow-wrap: anywhere; font-size: clamp(1.35rem, 2vw, 2rem); }
+.analytics-page .metric-card__amount {
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-size: clamp(0.82rem, 2.4vw, 1.65rem);
+  letter-spacing: -0.035em;
+}
 .analytics-finance-card small, .metric-card small { display: block; margin-top: 8px; color: var(--muted); font-size: 0.72rem; line-height: 1.45; }
 .analytics-finance-card .analytics-comparison { color: var(--olive); }
 .analytics-note { margin: -5px 0 0; color: var(--muted); font-size: 0.78rem; line-height: 1.55; }

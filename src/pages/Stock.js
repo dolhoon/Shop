@@ -3,12 +3,13 @@ import { adjustStock, listRecentStockMovements, listStockProducts } from "../ser
 import { escapeHtml } from "../utils/escapeHtml.js";
 import { formatQuantity } from "../utils/numberFormat.js";
 import { isQuantityValid, quantityInputAttributes } from "../utils/quantity.js";
-import { compareDecimal } from "../utils/decimal.js";
+import { compareDecimal, divideDecimal, multiplyDecimal } from "../utils/decimal.js";
 
 const MOVEMENT_LABELS = {
   stock_in: "Stok masuk",
   stock_out: "Stok keluar",
   adjustment: "Penyesuaian",
+  internal_usage: "Pemakaian sendiri",
   damaged: "Rusak",
   expired: "Kedaluwarsa",
 };
@@ -23,7 +24,7 @@ function formatStockDate(value) {
   }).format(date);
 }
 
-export function Stock() {
+export function Stock(profile) {
   const root = document.createElement("section");
   root.className = "stock-page";
   root.innerHTML = `
@@ -36,11 +37,11 @@ export function Stock() {
 
     <section class="panel">
       <header class="panel__header">
-        <div><span class="eyebrow">Persediaan</span><h2>Stok produk</h2></div>
+        <div><span class="eyebrow">Persediaan</span><h2>Stok produk</h2>${profile?.role === "owner" ? '<p class="muted">Atur atau ubah isi per satuan dari Produk → Satuan & harga.</p>' : ""}</div>
       </header>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Produk</th><th>Stok</th><th>Batas minimum</th><th>Status</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Produk</th><th>Stok / satuan lain</th><th>Batas minimum</th><th>Status</th><th>Aksi</th></tr></thead>
           <tbody id="stock-products-body"><tr><td colspan="5" class="table-message">Memuat stok...</td></tr></tbody>
         </table>
       </div>
@@ -53,9 +54,10 @@ export function Stock() {
       <form id="stock-adjust-form" class="entity-form" novalidate>
         <fieldset id="stock-adjust-fields" disabled>
           <label><span>Produk *</span><select id="stock-adjust-product" required><option value="">Pilih produk</option></select></label>
+          <label><span>Satuan untuk menghitung *</span><select id="stock-adjust-unit" required disabled><option value="">Pilih produk dahulu</option></select><small>Isi setiap satuan sudah diatur per produk.</small></label>
           <p id="stock-current" class="form-note">Pilih produk untuk melihat stok saat ini.</p>
-          <label><span>Jumlah stok hasil penghitungan *</span><input id="stock-corrected-quantity" type="number" min="0" step="1" inputmode="numeric" required /></label>
-          <label><span>Alasan penyesuaian *</span><textarea id="stock-adjust-reason" maxlength="500" rows="3" required placeholder="Contoh: hasil penghitungan fisik"></textarea></label>
+          <label><span>Jumlah stok hasil penghitungan *</span><input id="stock-corrected-quantity" type="number" min="0" step="1" inputmode="numeric" required /><small>Masukkan jumlah sesuai satuan yang dipilih.</small></label>
+          <label><span>Alasan *</span><textarea id="stock-adjust-reason" maxlength="500" rows="3" required placeholder="Contoh: hasil penghitungan fisik"></textarea></label>
           <p id="stock-adjust-error" class="form-error" role="alert"></p>
           <button id="stock-adjust-submit" class="primary-button" type="submit">Simpan penyesuaian</button>
         </fieldset>
@@ -78,6 +80,7 @@ export function Stock() {
   const productBody = root.querySelector("#stock-products-body");
   const movementBody = root.querySelector("#stock-movements-body");
   const productSelect = root.querySelector("#stock-adjust-product");
+  const unitSelect = root.querySelector("#stock-adjust-unit");
   const quantityInput = root.querySelector("#stock-corrected-quantity");
   const reasonInput = root.querySelector("#stock-adjust-reason");
   const formError = root.querySelector("#stock-adjust-error");
@@ -86,6 +89,8 @@ export function Stock() {
   const submitButton = root.querySelector("#stock-adjust-submit");
   let products = [];
   let movements = [];
+  let adjustingStock = false;
+  let pendingAdjustment = null;
 
   function activeProducts() {
     return products.filter((product) => product.is_active);
@@ -93,6 +98,10 @@ export function Stock() {
 
   function selectedProduct() {
     return activeProducts().find((product) => product.id === productSelect.value);
+  }
+
+  function productUnits(product) {
+    return [...(product?.product_units || [])].sort((a, b) => Number(b.is_base) - Number(a.is_base));
   }
 
   function renderProducts() {
@@ -114,7 +123,7 @@ export function Stock() {
         const badge = isOut || isLow ? "badge--danger" : "badge--success";
         return `<tr>
           <td><strong>${escapeHtml(product.name)}</strong><small class="table-subtext">${escapeHtml(product.barcode || "Tanpa barcode")}</small></td>
-          <td>${formatQuantity(stock)} ${escapeHtml(product.unit)}</td>
+          <td><strong>${formatQuantity(stock)} ${escapeHtml(product.unit)}</strong>${productUnits(product).filter((unit) => !unit.is_base).map((unit) => `<small class="table-subtext">${formatQuantity(divideDecimal(stock, unit.conversion_factor, 6))} ${escapeHtml(unit.name)}</small>`).join("")}</td>
           <td>${formatQuantity(minimum)} ${escapeHtml(product.unit)}</td>
           <td><span class="badge ${badge}">${label}</span></td>
           <td><button class="text-button" type="button" data-adjust-product="${escapeHtml(product.id)}">Sesuaikan</button></td>
@@ -141,7 +150,7 @@ export function Stock() {
         <td>${escapeHtml(formatStockDate(movement.created_at))}</td>
         <td>${escapeHtml(productNames.get(movement.product_id) || "Produk tidak tersedia")}</td>
         <td>${escapeHtml(MOVEMENT_LABELS[movement.movement_type] || movement.movement_type)}</td>
-        <td>${formatQuantity(movement.quantity_change)}</td>
+        <td>${formatQuantity(movement.transaction_quantity)} ${escapeHtml(movement.unit_name_snapshot)}<small class="table-subtext">${formatQuantity(movement.quantity_change)} satuan dasar</small></td>
         <td>${formatQuantity(movement.previous_stock)}</td>
         <td>${formatQuantity(movement.new_stock)}</td>
         <td>${escapeHtml(movement.notes || "—")}</td>
@@ -157,14 +166,30 @@ export function Stock() {
       quantityInput.step = "1";
       quantityInput.inputMode = "numeric";
       currentText.textContent = "Pilih produk untuk melihat stok saat ini.";
+      unitSelect.innerHTML = '<option value="">Pilih produk dahulu</option>';
+      unitSelect.disabled = true;
       return;
     }
-    const attributes = quantityInputAttributes(product.unit);
+    const units = productUnits(product);
+    const previousUnitId = unitSelect.value;
+    unitSelect.innerHTML = units.map((unit) => `<option value="${escapeHtml(unit.id)}">${escapeHtml(unit.name)} (${formatQuantity(unit.conversion_factor)} ${escapeHtml(product.unit)})</option>`).join("");
+    unitSelect.disabled = units.length <= 1;
+    if (units.some((unit) => unit.id === previousUnitId)) unitSelect.value = previousUnitId;
+    else unitSelect.value = units.find((unit) => unit.is_base)?.id || units[0]?.id || "";
+    updateCountUnit(product);
+  }
+
+  function updateCountUnit(product = selectedProduct()) {
+    const unit = productUnits(product).find((item) => item.id === unitSelect.value);
+    if (!product || !unit) return;
+    const attributes = quantityInputAttributes(unit.name);
     quantityInput.step = attributes.step;
     quantityInput.min = "0";
     quantityInput.inputMode = attributes.inputmode;
-    quantityInput.value = String(product.stock);
-    currentText.textContent = `Stok saat ini: ${formatQuantity(product.stock)} ${product.unit}`;
+    const stockInUnit = divideDecimal(String(product.stock), unit.conversion_factor, 6);
+    quantityInput.value = stockInUnit;
+    const currentText = root.querySelector("#stock-current");
+    currentText.textContent = `Stok tersedia: ${formatQuantity(product.stock)} ${product.unit} · setara ${formatQuantity(stockInUnit)} ${unit.name}.`;
   }
 
   async function load() {
@@ -197,6 +222,7 @@ export function Stock() {
 
   searchInput.addEventListener("input", renderProducts);
   productSelect.addEventListener("change", updateSelectedProduct);
+  unitSelect.addEventListener("change", () => updateCountUnit());
   productBody.addEventListener("click", (event) => {
     const button = event.target.closest("[data-adjust-product]");
     if (!button) return;
@@ -207,37 +233,47 @@ export function Stock() {
 
   root.querySelector("#stock-adjust-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (adjustingStock) return;
     formError.textContent = "";
     const product = selectedProduct();
     const correctedQuantity = quantityInput.value;
+    const unit = productUnits(product).find((item) => item.id === unitSelect.value);
     const reason = reasonInput.value.trim();
     if (!product) {
       formError.textContent = "Pilih produk aktif yang akan disesuaikan.";
       return;
     }
-    if (!isQuantityValid(correctedQuantity, product.unit, { min: "0" })) {
-      formError.textContent = "Jumlah stok harus nol atau lebih dan sesuai presisi satuan produk.";
+    if (!unit || !isQuantityValid(correctedQuantity, unit.name, { min: "0" })) {
+      formError.textContent = "Jumlah stok harus nol atau lebih dan sesuai presisi satuan yang dipilih.";
       return;
     }
     if (!reason) {
       formError.textContent = "Alasan penyesuaian wajib diisi.";
       return;
     }
-    if (compareDecimal(correctedQuantity, String(product.stock), 6) === 0) {
+    const correctedBaseQuantity = multiplyDecimal(correctedQuantity, unit.conversion_factor, 6, 6, 6);
+    if (compareDecimal(correctedBaseQuantity, String(product.stock), 6) === 0) {
       formError.textContent = "Jumlah baru sama dengan stok saat ini; tidak ada perubahan untuk disimpan.";
       return;
     }
 
+    const requestPayload = JSON.stringify([product.id, unit.id, correctedQuantity, reason]);
+    if (!pendingAdjustment || pendingAdjustment.payload !== requestPayload) {
+      pendingAdjustment = { payload: requestPayload, requestId: crypto.randomUUID() };
+    }
+    adjustingStock = true;
     submitButton.disabled = true;
     submitButton.textContent = "Menyimpan...";
     let saved;
     try {
-      saved = await adjustStock(product.id, correctedQuantity, reason);
+      saved = await adjustStock(product.id, unit.id, correctedQuantity, reason, pendingAdjustment.requestId);
+      pendingAdjustment = null;
     } catch (error) {
       formError.textContent = error.message || "Penyesuaian stok gagal. Stok tidak diubah.";
       notify(formError.textContent, "error");
       return;
     } finally {
+      adjustingStock = false;
       submitButton.disabled = false;
       submitButton.textContent = "Simpan penyesuaian";
     }

@@ -41,22 +41,37 @@ export async function recordSale({
   discountType,
   discountValue,
   cashReceived,
+  customerName,
+  dueDate,
+  requestId,
 }) {
   requireSupabase();
-  const { data, error } = await supabase.rpc("record_sale", {
-    p_reference_number: null,
-    p_payment_method: paymentMethod,
-    p_items: items.map((item, index) => ({
+  const saleItems = items.map((item, index) => ({
       product_id: item.productId,
       unit_id: item.unitId,
       quantity: String(item.quantity),
       expected_selling_price: String(item.expectedPrice),
       line_number: index + 1,
-    })),
-    p_discount_type: discountType,
-    p_discount_value: String(discountValue),
-    p_cash_received: cashReceived === null ? null : String(cashReceived),
-  });
+  }));
+  const request = paymentMethod === "credit"
+    ? supabase.rpc("record_credit_sale", {
+      p_reference_number: null,
+      p_customer_name: customerName,
+      p_items: saleItems,
+      p_discount_type: discountType,
+      p_discount_value: String(discountValue),
+      p_due_date: dueDate || null,
+      p_request_id: requestId,
+    })
+    : supabase.rpc("record_sale", {
+      p_reference_number: null,
+      p_payment_method: paymentMethod,
+      p_items: saleItems,
+      p_discount_type: discountType,
+      p_discount_value: String(discountValue),
+      p_cash_received: cashReceived === null ? null : String(cashReceived),
+    });
+  const { data, error } = await request;
 
   if (error) {
     const mappedError = new Error(saleErrorMessage(error));

@@ -12,8 +12,9 @@ import { toExcelNumber } from "../utils/excel.js";
 import { formatJakartaDate, formatJakartaDateTime, getJakartaDate } from "../utils/reportDate.js";
 import { escapeHtml } from "../utils/escapeHtml.js";
 import { batchLabelTitle, getBatchLabels } from "../utils/batchLabel.js";
+import { getOwnerPhase9Report } from "../services/debtService.js";
 
-const PAYMENT_LABELS = { cash: "Tunai", transfer: "Transfer", qris: "QRIS" };
+const PAYMENT_LABELS = { cash: "Tunai", transfer: "Transfer", qris: "QRIS", credit: "Kredit" };
 const SALES_PAGE_SIZE = 50;
 const REPORT_PAGE_SIZE = 100;
 const EXCEL_QUANTITY_FORMAT = "#,##0.######";
@@ -97,7 +98,7 @@ export function Reports() {
       <label><span>Dari tanggal</span><input id="report-from" type="date" value="${today.slice(0, 7)}-01" /></label>
       <label><span>Sampai tanggal</span><input id="report-to" type="date" value="${today}" /></label>
       <label><span>Metode pembayaran</span><select id="report-payment">
-        <option value="all">Semua metode</option><option value="cash">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option>
+        <option value="all">Semua metode</option><option value="cash">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="credit">Kredit</option>
       </select></label>
       <label class="report-search"><span>Nomor transaksi</span><input id="report-search" type="search" placeholder="Cari nomor transaksi..." /></label>
       <button class="primary-button" id="report-apply" type="button">Terapkan</button>
@@ -139,6 +140,11 @@ export function Reports() {
       <div class="pagination report-pagination" id="inventory-pagination"></div>
       <div class="report-expiration"><h3>Batch kedaluwarsa / mendekati tanggal kedaluwarsa</h3><div id="expiration-table"><p class="muted">Memuat batch...</p></div></div>
       <p class="muted">Stok berlebih tidak dihitung karena produk belum memiliki batas stok maksimum.</p>
+    </section>
+    <section class="panel analytics-panel">
+      <header class="panel__header"><div><span class="eyebrow">Arus uang & pemakaian sendiri</span><h2>Ringkasan tambahan</h2></div></header>
+      <p class="muted">Pembayaran utang/piutang ditampilkan terpisah dari omzet dan pembelian agar tidak dihitung dua kali. Catatan pribadi tidak dimasukkan.</p>
+      <div id="phase9-report"><p class="muted">Memuat ringkasan...</p></div>
     </section>
     <p class="analytics-note">HPP dan laba kotor menggunakan snapshot biaya pada detail penjualan. Pastikan kualitas data historis pada database sebelum menjadikan laporan sebagai dasar keputusan keuangan.</p>
   `;
@@ -315,6 +321,50 @@ export function Reports() {
     warning.textContent = warnings.join(" ");
   }
 
+  function renderPhase9(report) {
+    const salesRows = (report.sales_by_method || []).map((item) => `<tr>
+      <td>${escapeHtml(paymentLabel(item.payment_method))}</td>
+      <td>${count(item.transaction_count)}</td>
+      <td>${amount(item.revenue)}</td>
+    </tr>`);
+    const paymentRows = (report.debt_payments || []).map((item) => `<tr>
+      <td>${item.direction === "payable" ? "Pembayaran utang" : "Penerimaan piutang"}</td>
+      <td>${amount(item.amount)}</td>
+    </tr>`);
+    const usage = report.internal_usage || {};
+    const usageProductRows = (usage.by_product || []).map((item) => `<tr>
+      <td>${escapeHtml(item.product_name)}</td>
+      <td>${quantity(item.quantity, item.base_unit)}</td>
+      <td>${count(item.usage_count)}</td>
+      <td>${amount(item.total_cost)}</td>
+    </tr>`);
+    const usageRows = (usage.rows || []).map((item) => `<tr>
+      <td>${escapeHtml(formatJakartaDate(item.usage_date))}</td>
+      <td>${escapeHtml(item.product_name)}</td>
+      <td>${quantity(item.quantity, item.unit_name)}</td>
+      <td>${amount(item.total_cost)}</td>
+    </tr>`);
+    const purchases = report.purchase_records || {};
+    const purchaseStatusRows = (purchases.by_payment_status || []).map((item) => `<tr>
+      <td>${item.payment_status === "paid" ? "Tunai / sudah dibayar" : item.payment_status === "credit" ? "Kredit / masih menjadi utang" : "Status lama belum diketahui"}</td>
+      <td>${count(item.transaction_count)}</td>
+      <td>${amount(item.amount)}</td>
+    </tr>`);
+    root.querySelector("#phase9-report").innerHTML = `
+      <div class="phase9-report-grid">
+        <section><h3>Penjualan dan uang diterima</h3><div class="metric-grid report-summary">
+          <article class="metric-card"><span>Uang diterima dari penjualan</span><strong>${amount(report.cash_received_total || "0")}</strong></article>
+          <article class="metric-card"><span>Penjualan kredit (belum diterima)</span><strong>${amount(report.credit_sales_total || "0")}</strong></article>
+        </div><p>Tunai, transfer, dan QRIS dihitung sebagai sudah dibayar. Penjualan kredit adalah piutang, bukan uang yang diterima.</p>
+        ${Number(report.unreconciled_legacy_credit_sales_count) > 0 ? `<p class="analytics-warning">${count(report.unreconciled_legacy_credit_sales_count)} transaksi kredit lama belum dicocokkan. Nilai transaksi ${amount(report.unreconciled_legacy_credit_sales_value)} bukan saldo piutang terverifikasi; periksa dan catat sisa yang sebenarnya secara manual.</p>` : ""}
+        ${createTable(["Metode", "Transaksi", "Omzet"], salesRows, "Belum ada transaksi pada rentang ini.")}</section>
+        <section><h3>Pembayaran utang / piutang</h3>${createTable(["Jenis", "Jumlah"], paymentRows, "Belum ada pembayaran pada rentang ini.")}</section>
+        <section><h3>Pembelian menurut pembayaran</h3>${createTable(["Status", "Transaksi", "Jumlah"], purchaseStatusRows, "Belum ada pembelian pada rentang ini.")}<small class="muted">${escapeHtml(purchases.note || "")}</small></section>
+        <section><h3>Pemakaian sendiri per produk</h3><p>Nilai modal barang dipakai: <strong>${amount(usage.total_value || "0")}</strong></p>${createTable(["Produk", "Jumlah (satuan dasar)", "Kali dipakai", "Nilai modal"], usageProductRows, "Belum ada pemakaian pada rentang ini.")}</section>
+        <section><h3>Rincian pemakaian</h3>${createTable(["Tanggal", "Produk", "Jumlah", "Nilai modal"], usageRows, "Belum ada pemakaian pada rentang ini.")}</section>
+      </div>`;
+  }
+
   async function loadSales(page = 1) {
     const report = await getOwnerSalesReport({ ...(state.appliedFilters || filters()), page, pageSize: SALES_PAGE_SIZE });
     state.sales = report;
@@ -355,6 +405,13 @@ export function Reports() {
       renderSales();
       renderProducts();
       renderInventory();
+      try {
+        const phase9 = await getOwnerPhase9Report(current.from, current.to);
+        renderPhase9(phase9);
+      } catch {
+        root.querySelector("#phase9-report").innerHTML =
+          '<p class="muted analytics-empty">Ringkasan utang dan pemakaian belum tersedia. Pastikan migration 012 dan 013 sudah dijalankan.</p>';
+      }
       setStatus(`Laporan ${formatJakartaDate(current.from)} – ${formatJakartaDate(current.to)} dimuat.`);
     } catch (error) {
       setError(error.message || "Gagal memuat laporan.");

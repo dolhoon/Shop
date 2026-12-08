@@ -10,7 +10,7 @@ export async function listStockProducts() {
   requireSupabase();
   const { data, error } = await supabase
     .from("products")
-    .select("id, name, barcode, unit, stock, minimum_stock, is_active")
+    .select("id, name, barcode, unit, stock, minimum_stock, is_active, product_units(id, name, conversion_factor, is_base)")
     .order("name", { ascending: true });
 
   if (error) throw error;
@@ -21,7 +21,7 @@ export async function listRecentStockMovements(limit = 50) {
   requireSupabase();
   const { data, error } = await supabase
     .from("stock_movements")
-    .select("id, product_id, movement_type, quantity_change, previous_stock, new_stock, notes, created_at")
+    .select("id, product_id, movement_type, quantity_change, previous_stock, new_stock, notes, created_at, transaction_quantity, unit_name_snapshot, conversion_factor_snapshot")
     .order("created_at", { ascending: false })
     .limit(limit);
 
@@ -29,12 +29,14 @@ export async function listRecentStockMovements(limit = 50) {
   return data;
 }
 
-export async function adjustStock(productId, correctedQuantity, reason) {
+export async function adjustStock(productId, unitId, countedQuantity, reason, requestId) {
   requireSupabase();
-  const { data, error } = await supabase.rpc("adjust_stock_safe", {
+  const { data, error } = await supabase.rpc("adjust_stock_in_unit_safe", {
     p_product_id: productId,
-    p_corrected_quantity: String(correctedQuantity),
+    p_unit_id: unitId,
+    p_counted_quantity: String(countedQuantity),
     p_reason: reason.trim(),
+    p_request_id: requestId,
   });
 
   if (error) throw error;

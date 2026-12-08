@@ -1,13 +1,16 @@
 import { formatNumberId } from "./numberFormat.js";
 
-export function formatRupiahExact(value) {
-  const formatted = formatNumberId(value);
+function withRupiahPrefix(formatted) {
   if (formatted === "—") return formatted;
   return formatted.startsWith("-")
     ? `-Rp${formatted.slice(1)}`
     : `Rp${formatted}`;
 }
 
-export function formatRupiah(value) {
-  return formatRupiahExact(value);
+export function formatRupiahExact(value) {
+  return withRupiahPrefix(formatNumberId(value));
+}
+
+export function formatRupiah(value, options) {
+  return withRupiahPrefix(formatNumberId(value, options));
 }
